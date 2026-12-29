@@ -83,4 +83,11 @@ class RecepcaoWebhookTest {
         assertEquals(200, enviar(CORPO, assinar(CORPO)).statusCode());
         assertEquals(1, chamadas.get());
     }
+
+    @Test void statusDeFalhaDeEntregaNaoEntraNaFilaComoNovoPedido() throws Exception {
+        iniciar(true, n -> true, e -> { fail("Status não é pedido financeiro"); return true; });
+        String corpo = "{\"entry\":[{\"changes\":[{\"value\":{\"metadata\":{\"phone_number_id\":\"123\"},"
+                + "\"statuses\":[{\"id\":\"wamid.ficticio\",\"status\":\"failed\",\"errors\":[{\"code\":131026}]}]}}]}]}";
+        assertEquals(200, enviar(corpo, assinar(corpo)).statusCode());
+    }
 }

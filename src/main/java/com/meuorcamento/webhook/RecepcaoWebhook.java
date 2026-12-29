@@ -1,6 +1,7 @@
 package com.meuorcamento.webhook;
 
 import com.meuorcamento.infraestrutura.BancoDeDados;
+import com.meuorcamento.integracao.EntregaWhatsApp;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -48,7 +49,14 @@ public final class RecepcaoWebhook implements HttpHandler {
         }
         List<EventoWhatsApp> eventos;
         try {
-            eventos = EventoWhatsApp.ler(new String(corpo, StandardCharsets.UTF_8), telefone);
+            String json = new String(corpo, StandardCharsets.UTF_8);
+            eventos = EventoWhatsApp.ler(json, telefone);
+            for (EntregaWhatsApp.Estado entrega : EntregaWhatsApp.ler(json, telefone)) {
+                String linha = "WhatsApp entrega: ref=" + entrega.referencia()
+                        + "; status=" + entrega.status() + "; codigos=" + entrega.codigos();
+                if (entrega.status().equals("failed")) System.err.println(linha);
+                else System.out.println(linha);
+            }
         } catch (RuntimeException e) {
             System.err.println("Webhook rejeitado: estrutura JSON inesperada.");
             responder(exchange, 400, "INVALID_JSON"); return;

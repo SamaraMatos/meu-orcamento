@@ -43,12 +43,14 @@ public class TrabalhadorConversa {
             System.out.println("Fila: processando tipo=" + (t.tipo().equals("audio") ? "audio" : "texto/outro")
                     + "; tentativa=" + t.tentativas());
             if (t.tipo().equals("audio") && t.tentativas() == 1 && t.resposta() == null) {
+                System.out.println("Fila: enviando aviso de recebimento do audio.");
                 enviador.enviar(t.remetente(), "Recebi sua mensagem de voz. Vou interpretar seu pedido agora.");
             }
             String resposta = servico.processar(t, token);
+            System.out.println("Fila: resultado pronto; caracteres=" + resposta.length() + "; enviando resultado.");
             enviador.enviar(t.remetente(), resposta);
             fila.enviado(t.id());
-            System.out.println("Fila: resposta enviada e processamento concluido.");
+            System.out.println("Fila: resultado aceito pela Meta; entrega sera confirmada por webhook.");
         } catch (Exception e) {
             // Diagnóstico sem dados financeiros, telefones, tokens ou áudio.
             if (e instanceof com.meuorcamento.integracao.FalhaIntegracao api) {
