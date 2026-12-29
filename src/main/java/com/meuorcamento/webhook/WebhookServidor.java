@@ -102,7 +102,9 @@ public class WebhookServidor {
                                                 new EnvioWhatsApp(WHATSAPP_TOKEN, PHONE_NUMBER_ID)::enviar).iniciar();
                                         System.out.println("Conversas por texto e ?udio prontas.");
                                 } catch (Exception e) {
-                                        System.err.println("Inicializa??o do banco pendente; nova tentativa em 15 segundos.");
+                                        System.err.println("Inicializa??o do banco pendente; "
+                                                + BancoDeDados.diagnosticoSeguro(e)
+                                                + "; nova tentativa em 15 segundos.");
                                         try { Thread.sleep(15000); } catch (InterruptedException ie) {
                                                 Thread.currentThread().interrupt(); return;
                                         }

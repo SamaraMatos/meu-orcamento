@@ -21,40 +21,10 @@ public class BancoDeDados {
                                 return null;
                         }
 
-                        java.net.URI uri = new java.net.URI(DATABASE_URL);
-
-                        String[] usuarioSenha = uri.getUserInfo().split(":", 2);
-
-                        String usuario = java.net.URLDecoder.decode(usuarioSenha[0], java.nio.charset.StandardCharsets.UTF_8);
-
-                        String senha = java.net.URLDecoder.decode(usuarioSenha[1], java.nio.charset.StandardCharsets.UTF_8);
-
-                        String host = uri.getHost();
-
-                        int porta = uri.getPort() == -1
-                                        ? 5432
-                                        : uri.getPort();
-
-                        String banco = uri.getPath().substring(1);
-
-                        String jdbcUrl = "jdbc:postgresql://"
-                                        + host
-                                        + ":"
-                                        + porta
-                                        + "/"
-                                        + banco
-                                        + "?sslmode=require";
-
-                        Class.forName(
-                                        "org.postgresql.Driver");
-
-                        java.util.Properties propriedades = new java.util.Properties();
-                        propriedades.setProperty("user", usuario);
-                        propriedades.setProperty("password", senha);
-                        propriedades.setProperty("connectTimeout", "10");
-                        propriedades.setProperty("socketTimeout", "45");
-                        propriedades.setProperty("options", "-c statement_timeout=20000 -c lock_timeout=5000");
-                        Connection conexao = DriverManager.getConnection(jdbcUrl, propriedades);
+                        ConfiguracaoPostgres configuracao = ConfiguracaoPostgres.ler(DATABASE_URL);
+                        Class.forName("org.postgresql.Driver");
+                        Connection conexao = DriverManager.getConnection(
+                                configuracao.jdbcUrl(), configuracao.propriedades());
 
                         return conexao;
 
@@ -63,10 +33,26 @@ public class BancoDeDados {
                         System.out.println(
                                         "Erro ao conectar ao banco de dados.");
 
-                        System.err.println("Falha na conex?o JDBC: " + e.getClass().getSimpleName());
+                        System.err.println("Falha JDBC: " + diagnosticoSeguro(e));
 
                         return null;
                 }
+        }
+
+        public static String diagnosticoSeguro(Throwable erro) {
+                String estado = "nao-informado";
+                String categoria = "conexao ou configuracao";
+                for (Throwable causa = erro; causa != null; causa = causa.getCause()) {
+                        if (causa instanceof java.sql.SQLException sql && sql.getSQLState() != null
+                                && sql.getSQLState().matches("[A-Z0-9]{5}")) estado = sql.getSQLState();
+                        String mensagem = causa.getMessage() == null ? "" : causa.getMessage().toLowerCase(java.util.Locale.ROOT);
+                        if (mensagem.contains("unsupported startup parameter")) categoria = "parametro de inicializacao recusado pelo pooler";
+                        else if (mensagem.contains("password authentication failed")) categoria = "credenciais recusadas";
+                        else if (mensagem.contains("too many connections")) categoria = "limite de conexoes";
+                        else if (causa instanceof java.net.UnknownHostException) categoria = "resolucao de DNS";
+                        else if (causa instanceof java.net.SocketTimeoutException) categoria = "tempo de conexao esgotado";
+                }
+                return "SQLState=" + estado + "; categoria=" + categoria;
         }
 
         public static void criarTabela() {
