@@ -11,6 +11,7 @@ import com.meuorcamento.dao.PlanejamentoDAO;
 import com.meuorcamento.infraestrutura.BancoDeDados;
 import com.meuorcamento.integracao.AssistenteFinanceiro;
 import com.meuorcamento.integracao.EnvioWhatsApp;
+import com.meuorcamento.integracao.DiagnosticoMeta;
 import com.meuorcamento.conversa.FilaConversa;
 import com.meuorcamento.conversa.TrabalhadorConversa;
 import java.util.concurrent.Executors;
@@ -42,6 +43,7 @@ public class WebhookServidor {
 
         private static final String PHONE_NUMBER_ID = System.getenv().getOrDefault("WHATSAPP_PHONE_NUMBER_ID", "1226291153911101");
         private static final String APP_SECRET = System.getenv("WHATSAPP_APP_SECRET");
+        private static final String APP_ID = System.getenv().getOrDefault("WHATSAPP_APP_ID", "1616275580162886");
         private static volatile boolean pronto = false;
 
         public static void main(String[] args) throws IOException {
@@ -106,6 +108,12 @@ public class WebhookServidor {
                                         pronto = true;
                                         new TrabalhadorConversa(WHATSAPP_TOKEN,
                                                 new EnvioWhatsApp(WHATSAPP_TOKEN, PHONE_NUMBER_ID)::enviar).iniciar();
+                                        Thread diagnostico = new Thread(() -> {
+                                                new DiagnosticoMeta().consultar(APP_ID, APP_SECRET, WHATSAPP_TOKEN)
+                                                        .forEach(System.out::println);
+                                        }, "diagnostico-meta");
+                                        diagnostico.setDaemon(true);
+                                        diagnostico.start();
                                         System.out.println("Conversas por texto e ?udio prontas.");
                                 } catch (Exception e) {
                                         System.err.println("Inicializa??o do banco pendente; "

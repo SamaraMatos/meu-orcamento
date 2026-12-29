@@ -47,6 +47,7 @@ Configure no ambiente do Render, sem colocar valores secretos no Git:
 | `WHATSAPP_VERIFY_TOKEN` | Token da verificação inicial GET do webhook |
 | `WHATSAPP_NUMEROS_AUTORIZADOS` | Números pessoais autorizados, separados por vírgula, como chegam em `from` |
 | **`WHATSAPP_APP_SECRET`** | **Novo e obrigatório:** App Secret do aplicativo Meta, para validar `X-Hub-Signature-256`. Não é o token do WhatsApp nem o Verify Token |
+| `WHATSAPP_APP_ID` | Opcional; ID público do aplicativo Meta. Padrão do projeto: `1616275580162886`. Usado para diagnóstico somente leitura do segredo e do aplicativo do token, sem exibir credenciais |
 | `WHATSAPP_PHONE_NUMBER_ID` | Opcional; ID do número comercial do projeto. O ID já usado no código permanece como padrão |
 | `PORT` | Porta fornecida pelo Render |
 
