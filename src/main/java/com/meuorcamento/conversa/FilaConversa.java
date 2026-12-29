@@ -57,7 +57,7 @@ public class FilaConversa {
         }
     }
 
-    public void receber(EventoWhatsApp e) throws SQLException {
+    public boolean receber(EventoWhatsApp e) throws SQLException {
         // A fila só é confirmada à Meta depois da persistência.
         try (Connection c = conectar();
                 PreparedStatement s =
@@ -74,7 +74,7 @@ public class FilaConversa {
             s.setString(4, e.texto());
             s.setString(5, e.midiaId());
             s.setString(6, e.id());
-            s.executeUpdate();
+            return s.executeUpdate() > 0;
         }
     }
 

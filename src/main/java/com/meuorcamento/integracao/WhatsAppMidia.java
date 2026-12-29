@@ -37,7 +37,7 @@ public class WhatsAppMidia {
                         .build();
         HttpResponse<String> resposta = http.send(info, HttpResponse.BodyHandlers.ofString());
         if (resposta.statusCode() != 200)
-            throw new IOException("Não consegui buscar o áudio na Meta.");
+            throw new FalhaIntegracao("Meta metadados do audio", resposta.statusCode());
         var dados = JsonParser.parseString(resposta.body()).getAsJsonObject();
         String mime = normalizarMime(dados.get("mime_type").getAsString());
         if (dados.has("file_size") && dados.get("file_size").getAsLong() > LIMITE_BYTES)
@@ -53,7 +53,7 @@ public class WhatsAppMidia {
         HttpResponse<InputStream> arquivo =
                 http.send(download, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream entrada = arquivo.body()) {
-            if (arquivo.statusCode() != 200) throw new IOException("Não consegui baixar o áudio.");
+            if (arquivo.statusCode() != 200) throw new FalhaIntegracao("Meta download do audio", arquivo.statusCode());
             var leitura =
                     java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                         try {

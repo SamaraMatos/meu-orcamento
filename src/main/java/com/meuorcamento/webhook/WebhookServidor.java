@@ -70,8 +70,12 @@ public class WebhookServidor {
                                 "/webhook",
                                 WebhookServidor::receberRequisicao);
 
-                servidor.createContext("/health", exchange -> enviarResposta(exchange, pronto ? 200 : 503,
-                        pronto ? "OK" : "INITIALIZING"));
+                servidor.createContext("/health", exchange -> {
+                        String commit = System.getenv("RENDER_GIT_COMMIT");
+                        exchange.getResponseHeaders().set("X-Meuorcamento-Commit",
+                                commit != null && commit.matches("[a-fA-F0-9]{7,40}") ? commit : "local");
+                        enviarResposta(exchange, pronto ? 200 : 503, pronto ? "OK" : "INITIALIZING");
+                });
                 servidor.setExecutor(Executors.newFixedThreadPool(4));
                 servidor.start();
                 prepararConversas();
@@ -190,36 +194,10 @@ public class WebhookServidor {
         }
 
         private static void processarMensagem(HttpExchange exchange) throws IOException {
-                if (!pronto) {
-                        enviarResposta(exchange, 503, "INITIALIZING");
-                        return;
-                }
-                byte[] corpo = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
-                if (corpo.length > 1024 * 1024) {
-                        enviarResposta(exchange, 413, "PAYLOAD_TOO_LARGE"); return;
-                }
-                if (!AssinaturaWebhook.validar(corpo,
-                        exchange.getRequestHeaders().getFirst("X-Hub-Signature-256"), APP_SECRET)) {
-                        enviarResposta(exchange, 401, "INVALID_SIGNATURE"); return;
-                }
-                List<EventoWhatsApp> eventos;
-                try {
-                        eventos = EventoWhatsApp.ler(new String(corpo, StandardCharsets.UTF_8), PHONE_NUMBER_ID);
-                } catch (RuntimeException e) {
-                        enviarResposta(exchange, 400, "INVALID_JSON"); return;
-                }
-                try {
-                        FilaConversa fila = new FilaConversa();
-                        for (EventoWhatsApp evento : eventos) {
-                                if (!remetenteAutorizado(evento.remetente(), NUMEROS_AUTORIZADOS)) continue;
-                                if (evento.id() == null || evento.id().isBlank()) continue;
-                                fila.receber(evento);
-                        }
-                        enviarResposta(exchange, 200, "EVENT_RECEIVED");
-                } catch (java.sql.SQLException e) {
-                        // N?o confirmar eventos que n?o foram persistidos; a Meta poder? reenvi?-los.
-                        enviarResposta(exchange, 503, "DATABASE_UNAVAILABLE");
-                }
+                FilaConversa fila = new FilaConversa();
+                new RecepcaoWebhook(() -> pronto, APP_SECRET, PHONE_NUMBER_ID,
+                        numero -> remetenteAutorizado(numero, NUMEROS_AUTORIZADOS),
+                        fila::receber).handle(exchange);
         }
 
         private static void processarNovoMes(

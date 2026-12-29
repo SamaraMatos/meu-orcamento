@@ -45,8 +45,7 @@ public class EnvioWhatsApp {
                             .build();
             var resposta = cliente.send(request, HttpResponse.BodyHandlers.ofString());
             if (resposta.statusCode() < 200 || resposta.statusCode() >= 300)
-                throw new IOException(
-                        "Falha ao enviar resposta (HTTP " + resposta.statusCode() + ").");
+                throw new FalhaIntegracao("WhatsApp envio", resposta.statusCode());
         }
     }
 

@@ -76,7 +76,7 @@ public class ClienteGemini {
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             // Não registrar corpo, transcrição, credenciais ou dados financeiros.
-            throw new IOException("Gemini indisponível (HTTP " + response.statusCode() + ").");
+            throw new FalhaIntegracao("Gemini", response.statusCode());
         }
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonObject candidato = json.getAsJsonArray("candidates").get(0).getAsJsonObject();

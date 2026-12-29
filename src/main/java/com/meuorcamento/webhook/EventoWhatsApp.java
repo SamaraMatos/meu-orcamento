@@ -19,7 +19,10 @@ public record EventoWhatsApp(
                         || !telefoneId.equals(
                                 valor.getAsJsonObject("metadata")
                                         .get("phone_number_id")
-                                        .getAsString())) continue;
+                                        .getAsString())) {
+                    System.err.println("Evento ignorado: numero comercial diferente ou metadata ausente; confira WHATSAPP_PHONE_NUMBER_ID.");
+                    continue;
+                }
                 for (JsonElement item : valor.getAsJsonArray("messages")) {
                     JsonObject m = item.getAsJsonObject();
                     String tipo = m.get("type").getAsString();

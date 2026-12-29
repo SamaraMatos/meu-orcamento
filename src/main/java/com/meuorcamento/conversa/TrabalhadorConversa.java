@@ -40,13 +40,22 @@ public class TrabalhadorConversa {
             }
             t = fila.proximo();
             if (t == null) return;
+            System.out.println("Fila: processando tipo=" + (t.tipo().equals("audio") ? "audio" : "texto/outro")
+                    + "; tentativa=" + t.tentativas());
+            if (t.tipo().equals("audio") && t.tentativas() == 1 && t.resposta() == null) {
+                enviador.enviar(t.remetente(), "Recebi sua mensagem de voz. Vou interpretar seu pedido agora.");
+            }
             String resposta = servico.processar(t, token);
             enviador.enviar(t.remetente(), resposta);
             fila.enviado(t.id());
+            System.out.println("Fila: resposta enviada e processamento concluido.");
         } catch (Exception e) {
             // Diagnóstico sem dados financeiros, telefones, tokens ou áudio.
-            System.err.println(
-                    "Falha no processamento da conversa: " + e.getClass().getSimpleName());
+            if (e instanceof com.meuorcamento.integracao.FalhaIntegracao api) {
+                System.err.println("Falha na integracao: servico=" + api.servico() + "; HTTP=" + api.status());
+            } else {
+                System.err.println("Falha no processamento da conversa: " + e.getClass().getSimpleName());
+            }
             if (t != null) {
                 try {
                     if (t.tentativas() >= 5) {
