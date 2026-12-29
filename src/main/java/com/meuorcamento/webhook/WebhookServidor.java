@@ -93,7 +93,9 @@ public class WebhookServidor {
                                         BancoDeDados.criarTabelaEstrita();
                                         FilaConversa fila = new FilaConversa();
                                         fila.preparar();
-                                        if (APP_SECRET == null || APP_SECRET.isBlank()) {
+                                        System.out.println(AssinaturaWebhook.diagnosticoConfiguracao(APP_SECRET));
+                                        if (AssinaturaWebhook.normalizarSegredo(APP_SECRET) == null
+                                                || AssinaturaWebhook.normalizarSegredo(APP_SECRET).isBlank()) {
                                                 System.err.println("Configure WHATSAPP_APP_SECRET: eventos POST ficam bloqueados at? configurar a assinatura da Meta.");
                                                 return;
                                         }

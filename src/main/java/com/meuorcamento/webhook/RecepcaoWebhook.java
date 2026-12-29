@@ -41,7 +41,9 @@ public final class RecepcaoWebhook implements HttpHandler {
         if (!AssinaturaWebhook.validar(corpo, assinatura, segredo)) {
             System.err.println(assinatura == null
                     ? "Webhook rejeitado: assinatura ausente."
-                    : "Webhook rejeitado: assinatura invalida; confira o App Secret do aplicativo Meta vinculado ao webhook.");
+                    : !AssinaturaWebhook.formatoCabecalhoValido(assinatura)
+                        ? "Webhook rejeitado: cabecalho de assinatura em formato inesperado."
+                        : "Webhook rejeitado: HMAC nao confere com o segredo configurado; confirme se a chave pertence ao aplicativo remetente.");
             responder(exchange, 401, "INVALID_SIGNATURE"); return;
         }
         List<EventoWhatsApp> eventos;

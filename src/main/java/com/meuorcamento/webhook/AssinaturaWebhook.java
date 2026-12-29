@@ -11,6 +11,8 @@ public final class AssinaturaWebhook {
     private AssinaturaWebhook() {}
 
     public static boolean validar(byte[] corpo, String cabecalho, String segredo) {
+        segredo = normalizarSegredo(segredo);
+        cabecalho = cabecalho == null ? null : cabecalho.strip();
         if (segredo == null
                 || segredo.isBlank()
                 || cabecalho == null
@@ -23,5 +25,31 @@ public final class AssinaturaWebhook {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** Remove somente a embalagem de cópia; não altera caracteres internos da chave. */
+    public static String normalizarSegredo(String valor) {
+        if (valor == null) return null;
+        String limpo = valor.strip();
+        if (limpo.length() >= 2 && ((limpo.startsWith("\"") && limpo.endsWith("\""))
+                || (limpo.startsWith("'") && limpo.endsWith("'")))) {
+            limpo = limpo.substring(1, limpo.length() - 1).strip();
+        }
+        return limpo;
+    }
+
+    public static String diagnosticoConfiguracao(String valor) {
+        String limpo = normalizarSegredo(valor);
+        boolean presente = limpo != null && !limpo.isBlank();
+        boolean hexadecimal = presente && limpo.matches("[0-9a-fA-F]+");
+        boolean normalizado = valor != null && !valor.equals(limpo);
+        return "Configuracao da assinatura: segredo presente=" + presente
+                + "; formato hexadecimal=" + hexadecimal
+                + "; caracteres=" + (presente ? limpo.length() : 0)
+                + "; espacos/aspas externos removidos=" + normalizado;
+    }
+
+    static boolean formatoCabecalhoValido(String cabecalho) {
+        return cabecalho != null && cabecalho.strip().matches("sha256=[0-9a-fA-F]{64}");
     }
 }
