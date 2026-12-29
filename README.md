@@ -4,7 +4,78 @@ Sistema de controle financeiro pessoal desenvolvido em **Java**, com persistênc
 
 O projeto permite cadastrar e gerenciar despesas, organizar gastos por categorias, acompanhar o orçamento mensal e criar planejamentos financeiros diretamente pelo WhatsApp.
 
-Além dos comandos para consultar saldos e relatórios, a integração com o Gemini permite fazer perguntas em linguagem natural e receber respostas baseadas nas informações financeiras registradas.
+Além dos comandos tradicionais, o sistema entende mensagens naturais e áudios pelo Gemini: registra gastos, escolhe entre as categorias cadastradas, edita registros, administra planejamentos e responde consultas. Quando o pedido está incompleto ou ambíguo, pergunta antes de executar.
+
+## Conversa por texto e áudio
+
+Exemplos de mensagens (ou mensagens de voz) aceitas:
+
+- “Gastei 35 reais na padaria.”
+- “Foram 20 na padaria e 40 de gasolina.”
+- “Muda só a categoria do gasto 108 para lazer.”
+- “Planeja 150 para um jantar.”
+- “O jantar planejado vai custar 180, atualiza para mim.”
+- “Pode finalizar o planejamento 3.”
+- “Como fica meu saldo com os planejamentos?”
+
+Não é necessário lembrar o nome exato de cada categoria. A IA usa as categorias existentes e seus gastos como contexto. Se houver dúvida entre categorias, pergunta oferecendo opções; usa `Outros` quando nenhuma categoria específica se aplica claramente ou quando você prefere não classificar. Intenção, registro ou valor ambíguos também geram uma pergunta. Categorias novas só são criadas com pedido explícito. Áudios de até **12 MB** são baixados da Meta e enviados ao Gemini em memória, sem salvar o arquivo de voz em disco. A disponibilidade do formato depende do modelo selecionado.
+
+As respostas continuam sendo texto no WhatsApp. Não há geração de voz nem movimentação de dinheiro real.
+
+### Regras da conversa
+
+- Gastos e alterações claros são executados sem uma confirmação extra.
+- Exclusão de gastos e abertura de mês exigem `confirmar` ou uma confirmação explícita por áudio. `cancelar` descarta o pedido pendente; não apaga dados.
+- A confirmação vale por 15 minutos, pertence ao remetente que pediu e expira se os dados financeiros mudarem.
+- Ao editar, campos omitidos mantêm o valor anterior. ID ou descrição devem identificar um único registro.
+- Planejamentos continuam sendo previsões: nunca viram gastos ao serem finalizados. Também é possível editar a descrição ou o valor de um planejamento por conversa.
+- Uma mensagem pode conter até dez ações. As gravações são feitas na mesma transação: se uma falhar, nenhuma delas é aplicada.
+- O modelo não recebe SQL para executar: propõe dados estruturados, validados pelo Java, para operações predefinidas e parametrizadas.
+- Os comandos antigos continuam sendo compreendidos. Consultas exatas (`saldo`, `resumo`, `gastos`, `categorias`, `planejamentos`, `menu`) e `confirmar`/`cancelar` funcionam sem chamar o Gemini. Os demais pedidos dependem da API de IA.
+- O projeto mantém um único orçamento compartilhado pela família; o histórico da conversa e as confirmações são separados por número.
+
+### Configuração antes de publicar
+
+Configure no ambiente do Render, sem colocar valores secretos no Git:
+
+| Variável | Finalidade |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL do projeto, já utilizado anteriormente |
+| `GEMINI_API_KEY` | Chave Gemini, já utilizada anteriormente |
+| `GEMINI_MODEL` | Opcional; padrão `gemini-3.5-flash-lite`. Escolha um modelo da sua conta com entrada de áudio e saída JSON em `generateContent` |
+| `WHATSAPP_TOKEN` | Token de acesso à Meta |
+| `WHATSAPP_VERIFY_TOKEN` | Token da verificação inicial GET do webhook |
+| `WHATSAPP_NUMEROS_AUTORIZADOS` | Números pessoais autorizados, separados por vírgula, como chegam em `from` |
+| **`WHATSAPP_APP_SECRET`** | **Novo e obrigatório:** App Secret do aplicativo Meta, para validar `X-Hub-Signature-256`. Não é o token do WhatsApp nem o Verify Token |
+| `WHATSAPP_PHONE_NUMBER_ID` | Opcional; ID do número comercial do projeto. O ID já usado no código permanece como padrão |
+| `PORT` | Porta fornecida pelo Render |
+
+O servidor abre a porta antes de preparar o banco para evitar o problema anterior de detecção de porta. `GET /health` responde `503` durante a preparação e `200` quando pronto; use `/health` no health check do Render. Sem App Secret ou números autorizados, o processamento não fica pronto: não existe modo inseguro que aceite eventos sem assinatura. Webhooks sem assinatura válida são rejeitados.
+
+Na inicialização são criadas, se ausentes, `conversa_fila`, `conversa_estado` e `planejamentos`. Não há exclusão ou reinicialização de dados de produção. As operações de preparação anteriores do projeto continuam existindo. O usuário PostgreSQL deve ter permissão de criar tabelas e índices. Falhas de preparação são repetidas com intervalo e têm limites de espera na conexão/SQL.
+
+Só confirme a ativação depois de ver **“Conversas por texto e áudio prontas.”** e `/health` retornar `200`. Teste primeiro `saldo`, depois um pedido ambíguo sem valor (deve perguntar), complete o valor e confira o recibo e a lista de gastos. Use uma despesa real e confirme os números; interpretações de IA podem estar erradas.
+
+### Persistência, repetição e privacidade
+
+A Meta recebe HTTP `200` depois de o evento assinado e autorizado ser persistido, sem esperar a IA. Um trabalhador busca a fila e mantém a ordem das mensagens de cada remetente. Eventos de entrega/leitura não são interpretados como novos pedidos.
+
+O ID da mensagem é único. Gravações financeiras, estado da conversa e recibo são confirmados na mesma transação. Após reinício, um pedido já executado reenvia o recibo salvo sem repetir a despesa. Mensagens antigas da tabela `mensagens_processadas` também são reconhecidas. Se a Meta aceitar uma resposta e a conexão cair antes de confirmar o envio, o **recibo pode chegar novamente**; não há garantia de entrega exatamente uma vez na API externa, mas as operações financeiras dessa fila não são repetidas pelo mesmo ID.
+
+A memória contém no máximo seis pares de mensagens por remetente e expira após 24 horas. Confirmações expiram em 15 minutos. Conteúdo da fila concluída é reduzido e recibos antigos são limpos após sete dias; IDs são preservados para deduplicação. A aplicação não imprime corpos do webhook, transcrições ou respostas da IA nos novos logs. Áudios e o contexto financeiro necessário são transmitidos à Meta/Google conforme suas configurações e políticas; a API pode gerar custos.
+
+### Testes locais
+
+```powershell
+mvn test
+mvn clean package
+```
+
+Os testes usuais usam dados fictícios, HTTP/IA simulados e SQLite em memória, sem chamar WhatsApp, Gemini ou Neon. Incluem categorias inválidas, IDs fracionários, valores inválidos, contexto de áudio, assinatura, parsing de eventos, edição parcial e rollback de lote. O Docker agora executa os testes durante o build, em vez de ignorá-los.
+
+`ConversaPostgresTest` é uma suíte adicional para um PostgreSQL **temporário e local**. Ela só é habilitada com `-Dconversa.postgres.test=true` e exige exatamente `postgresql://teste:teste@127.0.0.1:55439/meuorcamento_test` como `DATABASE_URL`. O servidor temporário precisa aceitar SSL. A suíte limpa **somente esse banco de teste** e verifica deduplicação, retomada de recibos, confirmações e transações. Não aponte testes para o Neon. As credenciais `teste:teste` são exclusivamente fictícias desse ambiente local.
+
+Os testes simulados não garantem a qualidade da interpretação de um áudio real. A validação integrada em produção depende das credenciais e do modelo configurados e deve começar com mensagens curtas.
 
 A aplicação utiliza conceitos de **Programação Orientada a Objetos (POO)**, operações **CRUD**, padrão **DAO**, integração com APIs e deploy no **Render**.
 

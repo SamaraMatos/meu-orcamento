@@ -25,9 +25,9 @@ public class BancoDeDados {
 
                         String[] usuarioSenha = uri.getUserInfo().split(":", 2);
 
-                        String usuario = usuarioSenha[0];
+                        String usuario = java.net.URLDecoder.decode(usuarioSenha[0], java.nio.charset.StandardCharsets.UTF_8);
 
-                        String senha = usuarioSenha[1];
+                        String senha = java.net.URLDecoder.decode(usuarioSenha[1], java.nio.charset.StandardCharsets.UTF_8);
 
                         String host = uri.getHost();
 
@@ -48,13 +48,13 @@ public class BancoDeDados {
                         Class.forName(
                                         "org.postgresql.Driver");
 
-                        Connection conexao = DriverManager.getConnection(
-                                        jdbcUrl,
-                                        usuario,
-                                        senha);
-
-                        System.out.println(
-                                        "Banco de dados conectado!");
+                        java.util.Properties propriedades = new java.util.Properties();
+                        propriedades.setProperty("user", usuario);
+                        propriedades.setProperty("password", senha);
+                        propriedades.setProperty("connectTimeout", "10");
+                        propriedades.setProperty("socketTimeout", "45");
+                        propriedades.setProperty("options", "-c statement_timeout=20000 -c lock_timeout=5000");
+                        Connection conexao = DriverManager.getConnection(jdbcUrl, propriedades);
 
                         return conexao;
 
@@ -63,13 +63,18 @@ public class BancoDeDados {
                         System.out.println(
                                         "Erro ao conectar ao banco de dados.");
 
-                        e.printStackTrace();
+                        System.err.println("Falha na conex?o JDBC: " + e.getClass().getSimpleName());
 
                         return null;
                 }
         }
 
         public static void criarTabela() {
+                try { criarTabelaEstrita(); }
+                catch (java.sql.SQLException e) { System.err.println("N?o foi poss?vel preparar as tabelas."); }
+        }
+
+        public static void criarTabelaEstrita() throws java.sql.SQLException {
 
                 String sqlCategorias = """
                                 CREATE TABLE IF NOT EXISTS categorias (
@@ -208,6 +213,7 @@ public class BancoDeDados {
                 try (Connection conexao = conectar();
                                 Statement statement = conexao.createStatement()) {
 
+                        statement.setQueryTimeout(20);
                         statement.execute(sqlCategorias);
                         statement.execute(sqlCategoriasPadrao);
                         statement.execute(sqlGastos);
@@ -228,11 +234,7 @@ public class BancoDeDados {
                                         "Tabelas criadas com sucesso!");
 
                 } catch (Exception e) {
-
-                        System.out.println(
-                                        "Erro ao criar tabelas.");
-
-                        e.printStackTrace();
+                        throw new java.sql.SQLException("N?o foi poss?vel preparar as tabelas.", e);
                 }
         }
 }

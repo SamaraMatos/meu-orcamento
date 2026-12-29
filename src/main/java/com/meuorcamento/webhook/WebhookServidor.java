@@ -10,6 +10,10 @@ import com.meuorcamento.dao.OrcamentoDAO;
 import com.meuorcamento.dao.PlanejamentoDAO;
 import com.meuorcamento.infraestrutura.BancoDeDados;
 import com.meuorcamento.integracao.AssistenteFinanceiro;
+import com.meuorcamento.integracao.EnvioWhatsApp;
+import com.meuorcamento.conversa.FilaConversa;
+import com.meuorcamento.conversa.TrabalhadorConversa;
+import java.util.concurrent.Executors;
 import com.meuorcamento.modelo.Categoria;
 import com.meuorcamento.modelo.Gasto;
 import com.meuorcamento.modelo.Planejamento;
@@ -36,7 +40,9 @@ public class WebhookServidor {
 
         private static final String NUMEROS_AUTORIZADOS = System.getenv("WHATSAPP_NUMEROS_AUTORIZADOS");
 
-        private static final String PHONE_NUMBER_ID = "1226291153911101";
+        private static final String PHONE_NUMBER_ID = System.getenv().getOrDefault("WHATSAPP_PHONE_NUMBER_ID", "1226291153911101");
+        private static final String APP_SECRET = System.getenv("WHATSAPP_APP_SECRET");
+        private static volatile boolean pronto = false;
 
         public static void main(String[] args) throws IOException {
 
@@ -50,20 +56,6 @@ public class WebhookServidor {
 
                 System.out.println(
                                 "Token do WhatsApp carregado com sucesso.");
-                BancoDeDados.criarTabela();
-
-                ControleMesDAO controleMesDAO = new ControleMesDAO();
-
-                String mesAtual = controleMesDAO.buscar();
-
-                System.out.println(
-                                "Mês atual no banco: " + mesAtual);
-
-                if (mesAtual == null) {
-
-                        controleMesDAO.salvar("2026-09");
-                }
-
                 String portaEnv = System.getenv("PORT");
 
                 int porta = portaEnv != null
@@ -78,12 +70,47 @@ public class WebhookServidor {
                                 "/webhook",
                                 WebhookServidor::receberRequisicao);
 
+                servidor.createContext("/health", exchange -> enviarResposta(exchange, pronto ? 200 : 503,
+                        pronto ? "OK" : "INITIALIZING"));
+                servidor.setExecutor(Executors.newFixedThreadPool(4));
                 servidor.start();
+                prepararConversas();
 
                 System.out.println(
                                 "Webhook iniciado na porta "
                                                 + porta
                                                 + "/webhook");
+        }
+
+        private static void prepararConversas() {
+                Thread inicializador = new Thread(() -> {
+                        while (!pronto) {
+                                try {
+                                        BancoDeDados.criarTabelaEstrita();
+                                        FilaConversa fila = new FilaConversa();
+                                        fila.preparar();
+                                        if (APP_SECRET == null || APP_SECRET.isBlank()) {
+                                                System.err.println("Configure WHATSAPP_APP_SECRET: eventos POST ficam bloqueados at? configurar a assinatura da Meta.");
+                                                return;
+                                        }
+                                        if (NUMEROS_AUTORIZADOS == null || NUMEROS_AUTORIZADOS.isBlank()) {
+                                                System.err.println("Configure WHATSAPP_NUMEROS_AUTORIZADOS antes de ativar o webhook.");
+                                                return;
+                                        }
+                                        pronto = true;
+                                        new TrabalhadorConversa(WHATSAPP_TOKEN,
+                                                new EnvioWhatsApp(WHATSAPP_TOKEN, PHONE_NUMBER_ID)::enviar).iniciar();
+                                        System.out.println("Conversas por texto e ?udio prontas.");
+                                } catch (Exception e) {
+                                        System.err.println("Inicializa??o do banco pendente; nova tentativa em 15 segundos.");
+                                        try { Thread.sleep(15000); } catch (InterruptedException ie) {
+                                                Thread.currentThread().interrupt(); return;
+                                        }
+                                }
+                        }
+                }, "inicializacao-conversas");
+                inicializador.setDaemon(true);
+                inicializador.start();
         }
 
         private static void salvarMesAtualNoHistorico() {
@@ -160,230 +187,37 @@ public class WebhookServidor {
                                 "Método não permitido");
         }
 
-        private static void processarMensagem(
-                        HttpExchange exchange) throws IOException {
-
-                String corpo = new String(
-                                exchange.getRequestBody().readAllBytes(),
-                                StandardCharsets.UTF_8);
-
-                System.out.println();
-                System.out.println(
-                                "===== EVENTO RECEBIDO DA META =====");
-                System.out.println(corpo);
-
-                String mensagem = extrairMensagem(corpo);
-
-                String numeroRemetente = extrairRemetente(corpo);
-
-                String idMensagem = extrairIdMensagem(corpo);
-
-                if (mensagem == null || mensagem.isBlank()) {
-
-                        System.out.println();
-                        System.out.println(
-                                        "Nenhuma mensagem de texto encontrada.");
-
-                        System.out.println(
-                                        "==================================");
-
-                        enviarResposta(
-                                        exchange,
-                                        200,
-                                        "EVENT_RECEIVED");
-
+        private static void processarMensagem(HttpExchange exchange) throws IOException {
+                if (!pronto) {
+                        enviarResposta(exchange, 503, "INITIALIZING");
                         return;
                 }
-
-                if (!remetenteAutorizado(numeroRemetente, NUMEROS_AUTORIZADOS)) {
-
-                        System.out.println("Mensagem ignorada: remetente não autorizado.");
-
-                        enviarResposta(
-                                        exchange,
-                                        200,
-                                        "EVENT_RECEIVED");
-
-                        return;
+                byte[] corpo = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
+                if (corpo.length > 1024 * 1024) {
+                        enviarResposta(exchange, 413, "PAYLOAD_TOO_LARGE"); return;
                 }
-
-                String mensagemNormalizada = normalizarComando(mensagem);
-
-                if (idMensagem != null) {
-
-                        MensagemProcessadaDAO mensagemDAO = new MensagemProcessadaDAO();
-
-                        boolean mensagemNova = mensagemDAO.registrarSeNova(idMensagem);
-
-                        if (!mensagemNova) {
-
-                                System.out.println(
-                                                "Mensagem já processada. Ignorando duplicata: "
-                                                                + idMensagem);
-
-                                enviarResposta(
-                                                exchange,
-                                                200,
-                                                "EVENT_RECEIVED");
-
-                                return;
-                        }
+                if (!AssinaturaWebhook.validar(corpo,
+                        exchange.getRequestHeaders().getFirst("X-Hub-Signature-256"), APP_SECRET)) {
+                        enviarResposta(exchange, 401, "INVALID_SIGNATURE"); return;
                 }
-
-                System.out.println();
-                System.out.println("Mensagem recebida:");
-                System.out.println(mensagem);
-
-                if (numeroRemetente != null) {
-
-                        System.out.println(
-                                        "Remetente: " + numeroRemetente);
+                List<EventoWhatsApp> eventos;
+                try {
+                        eventos = EventoWhatsApp.ler(new String(corpo, StandardCharsets.UTF_8), PHONE_NUMBER_ID);
+                } catch (RuntimeException e) {
+                        enviarResposta(exchange, 400, "INVALID_JSON"); return;
                 }
-
-                if (mensagemNormalizada.equals("saldo")) {
-
-                        String respostaSaldo = obterSaldo();
-
-                        System.out.println();
-                        System.out.println(respostaSaldo);
-
-                        if (numeroRemetente != null) {
-
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaSaldo);
-
-                        } else {
-
-                                System.out.println();
-                                System.out.println(
-                                                "Não foi possível identificar o número do remetente.");
+                try {
+                        FilaConversa fila = new FilaConversa();
+                        for (EventoWhatsApp evento : eventos) {
+                                if (!remetenteAutorizado(evento.remetente(), NUMEROS_AUTORIZADOS)) continue;
+                                if (evento.id() == null || evento.id().isBlank()) continue;
+                                fila.receber(evento);
                         }
-
-                } else if (mensagemNormalizada.equals("gastos")) {
-
-                        String respostaGastos = listarGastos();
-
-                        System.out.println();
-                        System.out.println(respostaGastos);
-
-                        if (numeroRemetente != null) {
-
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaGastos);
-                        }
-                } else if (mensagemNormalizada.equals("resumo")) {
-
-                        String respostaResumo;
-
-                        try {
-                                respostaResumo = obterResumo();
-                        } catch (java.sql.SQLException e) {
-                                respostaResumo = "⚠️ Não consegui obter todos os dados para montar seu resumo agora. Tente novamente em instantes.";
-                        }
-
-                        if (numeroRemetente != null) {
-
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaResumo);
-                        }
-
-                } else if (mensagemNormalizada.equals("menu")) {
-                        String respostaMenu = obterMenu();
-                        if (numeroRemetente != null) {
-
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaMenu);
-                        }
-                } else if (mensagemNormalizada.startsWith("editar categoria ")) {
-
-                        processarEdicaoCategoria(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.startsWith("excluir ")) {
-
-                        processarExclusao(
-                                        mensagem,
-                                        numeroRemetente);
-
-                } else if (mensagemNormalizada.startsWith("editar ")) {
-
-                        processarEdicao(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.startsWith("novo mes ")) {
-
-                        processarNovoMes(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.startsWith("nova categoria ")) {
-
-                        processarNovaCategoria(
-                                        mensagem,
-                                        numeroRemetente);
-
-                } else if (mensagemNormalizada.startsWith("orcamento ")) {
-
-                        processarOrcamento(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.equals("categorias")) {
-
-                        String respostaCategorias = listarCategorias();
-
-                        if (numeroRemetente != null) {
-
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaCategorias);
-                        }
-                } else if (mensagemNormalizada.startsWith("consultar ")) {
-
-                        String pergunta = mensagem.substring(9).trim();
-
-                        String resposta = AssistenteFinanceiro.consultar(pergunta);
-
-                        if (numeroRemetente != null) {
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                resposta);
-                        }
-                } else if (mensagemNormalizada.startsWith("planejar ")) {
-
-                        processarPlanejamento(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.startsWith("finalizar ")) {
-
-                        processarFinalizacao(
-                                        mensagem,
-                                        numeroRemetente);
-                } else if (mensagemNormalizada.equals("planejamentos")) {
-
-                        String respostaPlanejamentos = listarPlanejamentos();
-
-                        if (numeroRemetente != null) {
-                                enviarMensagemWhatsApp(
-                                                numeroRemetente,
-                                                respostaPlanejamentos);
-                        }
-                } else {
-
-                        processarGasto(
-                                        mensagem,
-                                        numeroRemetente);
+                        enviarResposta(exchange, 200, "EVENT_RECEIVED");
+                } catch (java.sql.SQLException e) {
+                        // N?o confirmar eventos que n?o foram persistidos; a Meta poder? reenvi?-los.
+                        enviarResposta(exchange, 503, "DATABASE_UNAVAILABLE");
                 }
-
-                System.out.println(
-                                "==================================");
-
-                enviarResposta(
-                                exchange,
-                                200,
-                                "EVENT_RECEIVED");
         }
 
         private static void processarNovoMes(
@@ -1600,7 +1434,7 @@ public class WebhookServidor {
                 return resposta;
         }
 
-        private static String obterMenu() {
+        public static String obterMenu() {
 
                 String resposta = "💰 *MEU ORÇAMENTO*\n\n";
 

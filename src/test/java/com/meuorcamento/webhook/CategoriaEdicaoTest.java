@@ -12,6 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class CategoriaEdicaoTest {
 
     @Test
+    void deveIdentificarCategoriaIgnorandoMaiusculasEMinusculas() {
+        Categoria lanches = new Categoria(1, "Lanches");
+        Categoria encontrada = WebhookServidor.identificarCategoriaNoFinal(
+                "editar 102 hamburguer 61 lAnChEs", List.of(lanches));
+        assertSame(lanches, encontrada);
+    }
+
+    @Test
     void deveIdentificarCategoriaNoFinal() {
         Categoria lanches = new Categoria(1, "Lanches");
 
